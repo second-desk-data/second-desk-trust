@@ -1,0 +1,625 @@
+{
+  "tools": [
+    "capsule_inspect",
+    "capsule_verify",
+    "mcp_config_audit",
+    "package_audit",
+    "site_security_check",
+    "trust_report"
+  ],
+  "capsule_inspect": {
+    "capsulekit": "0.1.0",
+    "format": "1.0",
+    "identity": {
+      "id": "seconddesk/sealpath",
+      "name": "SealPath",
+      "version": "1.0.0",
+      "kind": "library",
+      "summary": "Embeddable Python library that defends a merchant or marketplace against fraudulent automated buying, answering each request on a graduated ladder instead of block-all or allow-all.",
+      "publisher": {
+        "name": "Second Desk"
+      },
+      "license": "Proprietary - commercial license (see LICENSE-TERMS.md in the payload)",
+      "homepage": null
+    },
+    "purpose": {
+      "does": [
+        "Verifies who an automated buyer is, by checking its signed request attestation against a key directory.",
+        "Verifies what the buyer was authorized to do, against a signed, scoped mandate (per-transaction and period caps, allowed categories, merchant allowlist, expiry) and a proof-of-possession signature over the exact cart.",
+        "Tracks how the buyer moved through the store as a chain of server-issued, tamper-evident journey seals that commit to the cart at each step.",
+        "Scores whether a buyer is one of many copies of the same operator, by population shape analysis (Swarmprint).",
+        "Combines those signals into one graduated decision per request: allow, monitor, step_up, throttle, or block.",
+        "Records decisions in a hash-chained evidence ledger whose integrity can be re-verified."
+      ],
+      "does_not": [
+        "Is not a hosted service: there is no SealPath-operated component in the request path.",
+        "Does not move buyer data out of the integrating merchant's own infrastructure.",
+        "Does not enforce the decision: it returns the ladder decision for the merchant's own stack to act on."
+      ]
+    },
+    "capabilities": [
+      {
+        "id": "attestation-verification",
+        "description": "Verifies a signed request attestation (key id, Ed25519 signature, validity window, nonce) against a key directory.",
+        "inputs": {
+          "attestation": {
+            "type": "object",
+            "description": "sealpath.models.Attestation"
+          }
+        },
+        "outputs": {
+          "result": {
+            "type": "object",
+            "description": "verification result from sealpath.attestation.AttestationVerifier.verify"
+          }
+        }
+      },
+      {
+        "id": "mandate-authorization",
+        "description": "Checks a purchase against a signed, scoped user mandate and its proof-of-possession signature over the exact cart digest.",
+        "inputs": {
+          "mandate": {
+            "type": "object",
+            "description": "sealpath.models.Mandate"
+          },
+          "cart": {
+            "type": "object",
+            "description": "sealpath.models.CartSnapshot"
+          }
+        },
+        "outputs": {
+          "authorization": {
+            "type": "object",
+            "description": "sealpath.models.PurchaseAuthorization"
+          }
+        }
+      },
+      {
+        "id": "journey-sealing",
+        "description": "Issues and verifies tamper-evident seals over journey events, each committing to the cart snapshot at that step.",
+        "inputs": {
+          "event": {
+            "type": "object",
+            "description": "sealpath.models.JourneyEvent"
+          }
+        },
+        "outputs": {
+          "seal": "bytes",
+          "valid": "boolean"
+        }
+      },
+      {
+        "id": "population-analysis",
+        "description": "Scores whether a population of buyers shows the shape of one operator running many copies (Swarmprint).",
+        "inputs": {
+          "population": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "buyer behaviour records"
+            }
+          }
+        },
+        "outputs": {
+          "score": "number"
+        }
+      },
+      {
+        "id": "ladder-decision",
+        "description": "Combines all signals into one Decision whose action is on the graduated ladder: allow, monitor, step_up, throttle, block.",
+        "inputs": {
+          "event": {
+            "type": "object",
+            "description": "sealpath.models.JourneyEvent"
+          }
+        },
+        "outputs": {
+          "decision": {
+            "type": "object",
+            "description": "sealpath.models.Decision"
+          }
+        }
+      },
+      {
+        "id": "evidence-ledger",
+        "description": "Appends decisions to a hash-chained evidence ledger and verifies the chain's integrity.",
+        "inputs": {
+          "decision": {
+            "type": "object",
+            "description": "sealpath.models.Decision"
+          }
+        },
+        "outputs": {
+          "record": {
+            "type": "object",
+            "description": "sealpath.ledger.LedgerRecord"
+          },
+          "chain_valid": "boolean"
+        }
+      }
+    ],
+    "interfaces": [
+      {
+        "type": "python-api",
+        "name": "sealpath",
+        "entry": "sealpath",
+        "inputs": {},
+        "outputs": {}
+      }
+    ],
+    "data_schemas": [
+      {
+        "name": "Attestation",
+        "format": "python-dataclass (sealpath.models)",
+        "fields": [
+          {
+            "name": "key_id",
+            "type": "string"
+          },
+          {
+            "name": "signature",
+            "type": "bytes"
+          },
+          {
+            "name": "signature_base",
+            "type": "bytes"
+          },
+          {
+            "name": "created",
+            "type": "integer"
+          },
+          {
+            "name": "expires",
+            "type": "integer"
+          },
+          {
+            "name": "nonce",
+            "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "Mandate",
+        "format": "python-dataclass (sealpath.models)",
+        "fields": [
+          {
+            "name": "mandate_id",
+            "type": "string"
+          },
+          {
+            "name": "user_key_id",
+            "type": "string"
+          },
+          {
+            "name": "agent_id",
+            "type": "string"
+          },
+          {
+            "name": "merchant_id",
+            "type": "string"
+          },
+          {
+            "name": "max_amount_cents",
+            "type": "integer"
+          },
+          {
+            "name": "allowed_categories",
+            "type": {
+              "type": "array",
+              "items": "string"
+            }
+          },
+          {
+            "name": "expires",
+            "type": "integer"
+          },
+          {
+            "name": "nonce",
+            "type": "string"
+          },
+          {
+            "name": "period_cap_cents",
+            "type": "integer"
+          },
+          {
+            "name": "period_seconds",
+            "type": "integer"
+          },
+          {
+            "name": "merchant_allowlist",
+            "type": {
+              "type": "array",
+              "items": "string"
+            }
+          },
+          {
+            "name": "signature",
+            "type": "bytes"
+          }
+        ]
+      },
+      {
+        "name": "CartSnapshot",
+        "format": "python-dataclass (sealpath.models)",
+        "fields": [
+          {
+            "name": "items",
+            "type": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "fields": {
+                  "sku": "string",
+                  "category": "string",
+                  "unit_price_cents": "integer",
+                  "quantity": "integer"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "Decision",
+        "format": "python-dataclass (sealpath.models)",
+        "fields": [
+          {
+            "name": "session_id",
+            "type": "string"
+          },
+          {
+            "name": "action",
+            "type": {
+              "type": "string",
+              "description": "one of allow, monitor, step_up, throttle, block"
+            }
+          },
+          {
+            "name": "risk",
+            "type": "number"
+          },
+          {
+            "name": "signals",
+            "type": {
+              "type": "array",
+              "items": "object"
+            }
+          },
+          {
+            "name": "reasons",
+            "type": {
+              "type": "array",
+              "items": "string"
+            }
+          },
+          {
+            "name": "decided_at",
+            "type": "number"
+          },
+          {
+            "name": "ledger_index",
+            "type": "integer"
+          }
+        ]
+      }
+    ],
+    "requirements": {
+      "runtime": "python>=3.10",
+      "dependencies": [],
+      "network": "none",
+      "os": []
+    },
+    "provenance": {
+      "created_by": "CapsuleKit 0.1.0 (capsule format 1.0)",
+      "created_at": "2026-11-29T16:19:02Z",
+      "source": "150-sealpath-agent-defense",
+      "confirmation": "confirmed",
+      "sealed_at": "2026-11-29T16:20:02Z"
+    },
+    "proof": [
+      {
+        "id": "imports",
+        "file": "checks/check_imports.py",
+        "proves": "Every public module of the payload imports cleanly (13 modules)."
+      },
+      {
+        "id": "bundled-tests",
+        "file": "checks/check_tests.py",
+        "proves": "The payload's own bundled test suite passes (101 test cases discovered by static analysis)."
+      },
+      {
+        "id": "engine-smoke",
+        "file": "checks/check_engine_smoke.py",
+        "proves": "The real engine, fed one legitimate agent journey from the bundled simulation harness, decides below THROTTLE on its graduated ladder."
+      }
+    ],
+    "files": {
+      "count": 32,
+      "total_bytes": 227646,
+      "by_role": {
+        "doc": 2,
+        "check": 3,
+        "code": 15,
+        "config": 1,
+        "test": 11
+      }
+    },
+    "digest": "987047a7866a7749675368227ad1175b91cfb52a96b6ccd5adf1a686ef5ae606",
+    "structure_errors": []
+  },
+  "capsule_verify_static": {
+    "capsulekit": "0.1.0",
+    "format": "1.0",
+    "id": "seconddesk/sealpath",
+    "name": "SealPath",
+    "version": "1.0.0",
+    "verdict": "VERIFIED",
+    "mode": "static",
+    "confirmation": "confirmed",
+    "structure": {
+      "ok": true,
+      "errors": []
+    },
+    "digest_ok": true,
+    "hashes": {
+      "files": 32,
+      "ok": 32,
+      "mismatches": [],
+      "missing": [],
+      "unlisted": []
+    },
+    "checks": [
+      {
+        "id": "imports",
+        "result": "skipped",
+        "seconds": 0.0,
+        "detail": "static mode: checks not run"
+      },
+      {
+        "id": "bundled-tests",
+        "result": "skipped",
+        "seconds": 0.0,
+        "detail": "static mode: checks not run"
+      },
+      {
+        "id": "engine-smoke",
+        "result": "skipped",
+        "seconds": 0.0,
+        "detail": "static mode: checks not run"
+      }
+    ],
+    "errors": []
+  },
+  "mcp_config_audit": {
+    "config": "/home/hatch/workspace/glama-flagships/trust-server/tests/fixtures/bad_config.json",
+    "servers_checked": 5,
+    "finding_counts": {
+      "high": 3,
+      "medium": 3,
+      "low": 0
+    },
+    "servers": [
+      {
+        "name": "gone-command",
+        "command": "definitely-missing-command-xyz",
+        "findings": [
+          {
+            "kind": "command_not_found",
+            "severity": "high",
+            "detail": "The command 'definitely-missing-command-xyz' does not resolve on this machine: no such executable was found."
+          }
+        ]
+      },
+      {
+        "name": "missing-file",
+        "command": "python3",
+        "findings": [
+          {
+            "kind": "missing_path",
+            "severity": "medium",
+            "detail": "The path '/nonexistent-dir-xyz/server.py' in the arguments does not exist on this machine."
+          }
+        ]
+      },
+      {
+        "name": "plain-secret",
+        "command": "python3",
+        "findings": [
+          {
+            "kind": "plaintext_secret",
+            "severity": "high",
+            "detail": "The env value for GITHUB_TOKEN is stored in the config as plain text (a value is present; it is never shown here). Anyone who reads this file has the secret."
+          }
+        ]
+      },
+      {
+        "name": "shell-entry",
+        "command": "bash",
+        "findings": [
+          {
+            "kind": "shell_invocation",
+            "severity": "medium",
+            "detail": "The entry starts through a shell (bash), so the shell, not the client, decides what actually runs."
+          },
+          {
+            "kind": "shell_invocation",
+            "severity": "medium",
+            "detail": "The arguments pass a command string to a shell (-c), which hides what will really run."
+          }
+        ]
+      },
+      {
+        "name": "whole-drive",
+        "command": "python3",
+        "findings": [
+          {
+            "kind": "root_filesystem_access",
+            "severity": "high",
+            "detail": "The argument '/' hands the server the whole drive or the whole home folder instead of one working folder."
+          }
+        ]
+      }
+    ],
+    "note": "Nothing named in the config was run. Command and path checks describe this machine, where the server is running."
+  },
+  "package_audit": {
+    "folder": "/home/hatch/workspace/glama-flagships/trust-server/tests/fixtures/badpkg",
+    "files_seen": 4,
+    "scan_truncated": false,
+    "executables": [
+      "run.sh"
+    ],
+    "install_scripts": [
+      "setup.py"
+    ],
+    "network_code": [
+      {
+        "file": "net.py",
+        "line": 3,
+        "pattern": "socket module"
+      },
+      {
+        "file": "net.py",
+        "line": 7,
+        "pattern": "socket"
+      },
+      {
+        "file": "net.py",
+        "line": 12,
+        "pattern": "requests call"
+      }
+    ],
+    "secret_shaped_strings": [
+      {
+        "file": "secret.py",
+        "line": 7,
+        "kind": "GitHub token"
+      },
+      {
+        "file": "secret.py",
+        "line": 8,
+        "kind": "secret assigned in code",
+        "key_name": "password"
+      }
+    ],
+    "counts": {
+      "executables": 1,
+      "install_scripts": 1,
+      "network_code": 3,
+      "secret_shaped_strings": 2
+    },
+    "note": "Report only. Nothing in the folder was executed. Secret findings name the kind of secret and where it sits; the values are never read out."
+  },
+  "site_security_check": {
+    "url": "https://seconddesk.onrender.com",
+    "final_url": "https://seconddesk.onrender.com",
+    "status": 200,
+    "security_headers_present": {
+      "Strict-Transport-Security": "max-age=315360000; includeSubdomains; preload",
+      "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://second-desk-community.onrender.com; frame-src https://www.openstreetmap.org; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https://second-desk-community.onrender.com",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()"
+    },
+    "security_headers_missing": [],
+    "version_signals": {
+      "Server": "cloudflare"
+    },
+    "exposure_paths": [
+      {
+        "path": "/.env",
+        "status": 404
+      },
+      {
+        "path": "/.git/HEAD",
+        "status": 404
+      },
+      {
+        "path": "/.git/config",
+        "status": 404
+      },
+      {
+        "path": "/wp-config.php.bak",
+        "status": 404
+      }
+    ],
+    "exposure_note": "A 200 on an exposure path means the file answered a public request. Only the status code was recorded; no content was read or kept.",
+    "requests_made": 5,
+    "tls": {
+      "protocol": "TLSv1.3",
+      "subject_common_name": "onrender.com",
+      "issuer": "Google Trust Services",
+      "not_before": "Nov 19 21:53:13 2026 GMT",
+      "not_after": "Feb 17 22:53:10 2027 GMT",
+      "dns_names": [
+        "onrender.com",
+        "*.onrender.com"
+      ]
+    }
+  },
+  "trust_report": {
+    "folder": "/home/hatch/workspace/glama-flagships/trust-server/tests/fixtures/badpkg",
+    "headline": "Concerns found. Read the findings before use.",
+    "concerns": [
+      "2 secret shaped string(s) sit in the code; treat them as exposed until a person confirms they are fakes.",
+      "1 install or setup script(s) will run code at install time; read them before installing.",
+      "3 place(s) in the code open network connections; know where they point before running anything."
+    ],
+    "capsule": null,
+    "package_counts": {
+      "executables": 1,
+      "install_scripts": 1,
+      "network_code": 3,
+      "secret_shaped_strings": 2
+    },
+    "package": {
+      "folder": "/home/hatch/workspace/glama-flagships/trust-server/tests/fixtures/badpkg",
+      "files_seen": 4,
+      "scan_truncated": false,
+      "executables": [
+        "run.sh"
+      ],
+      "install_scripts": [
+        "setup.py"
+      ],
+      "network_code": [
+        {
+          "file": "net.py",
+          "line": 3,
+          "pattern": "socket module"
+        },
+        {
+          "file": "net.py",
+          "line": 7,
+          "pattern": "socket"
+        },
+        {
+          "file": "net.py",
+          "line": 12,
+          "pattern": "requests call"
+        }
+      ],
+      "secret_shaped_strings": [
+        {
+          "file": "secret.py",
+          "line": 7,
+          "kind": "GitHub token"
+        },
+        {
+          "file": "secret.py",
+          "line": 8,
+          "kind": "secret assigned in code",
+          "key_name": "password"
+        }
+      ],
+      "counts": {
+        "executables": 1,
+        "install_scripts": 1,
+        "network_code": 3,
+        "secret_shaped_strings": 2
+      },
+      "note": "Report only. Nothing in the folder was executed. Secret findings name the kind of secret and where it sits; the values are never read out."
+    }
+  }
+}
